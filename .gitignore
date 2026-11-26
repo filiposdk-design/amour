@@ -1,0 +1,6 @@
+# Only the live site is published: index.html + assets/web/
+*.md
+.claude/
+assets/instagram/
+assets/facebook/
+assets/brand/
