@@ -80,7 +80,8 @@ a{color:inherit;text-decoration:none}
 /* =====================================================================
    LAYERS
    ===================================================================== */
-#webgl{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;display:block}
+/* the stage is sized to the LARGE viewport, so a phone toolbar collapsing never resizes it */
+#webgl{position:fixed;top:0;left:0;width:100%;height:100vh;height:100lvh;z-index:0;pointer-events:none;display:block}
 .grain{position:fixed;inset:-50%;z-index:60;pointer-events:none;opacity:.045;mix-blend-mode:overlay;
   background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
   animation:grain 1.2s steps(5) infinite}
@@ -687,6 +688,8 @@ const isNarrow = () => innerWidth < 1024;
 const LOW = isMobile() || (COARSE && innerWidth < 1100);
 
 gsap.registerPlugin(ScrollTrigger);
+// phones: the address bar showing/hiding must not trigger a full scroll recalculation mid-scroll
+ScrollTrigger.config({ ignoreMobileResize: true });
 
 /* =====================================================================
    1. SMOOTH SCROLL (Lenis ⇄ GSAP ticker)
@@ -827,6 +830,7 @@ function updateHud(sTarget, sCur) {
    6. WEBGL STAGE
    ===================================================================== */
 const canvas = document.getElementById('webgl');
+const stageH = () => canvas.clientHeight || innerHeight;   // stable height (100lvh), immune to toolbar resizes
 let renderer = null;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -842,14 +846,14 @@ if (renderer) {
   const DPR_CAP = LOW ? 1.5 : 2;
   const dpr = () => Math.min(window.devicePixelRatio, DPR_CAP);
   renderer.setPixelRatio(dpr());
-  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.setSize(innerWidth, stageH(), false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x1e070c, 0.035);   // distant petals melt into the velvet
-  const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 60);
+  const camera = new THREE.PerspectiveCamera(40, innerWidth / stageH(), 0.1, 60);
   camera.position.set(0, 0, 6.4);
 
   /* --- 2. procedural studio IBL: softboxes baked once into a PMREM --- */
@@ -876,14 +880,14 @@ if (renderer) {
   /* --- post: gentle bloom (desktop). MSAA target so edges stay anti-aliased --- */
   let composer = null, bloomPass = null;
   if (!LOW && !RM) {
-    const rt = new THREE.WebGLRenderTarget(innerWidth * dpr(), innerHeight * dpr(), {
+    const rt = new THREE.WebGLRenderTarget(innerWidth * dpr(), stageH() * dpr(), {
       type: THREE.HalfFloatType, samples: dpr() > 1.5 ? 2 : 4,
     });
     composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(dpr());
-    composer.setSize(innerWidth, innerHeight);
+    composer.setSize(innerWidth, stageH());
     composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.3, 0.7, 0.8);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, stageH() / 2), 0.3, 0.7, 0.8);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
   }
@@ -954,7 +958,7 @@ if (renderer) {
     defines: { OCTAVES: LOW ? 2 : 4 },
     uniforms: {
       uTime: { value: 0 }, uScroll: { value: 0 }, uDim: { value: 0 },
-      uRes: { value: new THREE.Vector2(innerWidth, innerHeight) },
+      uRes: { value: new THREE.Vector2(innerWidth, stageH()) },
       uMouse: { value: new THREE.Vector2() },
       uTint: { value: new THREE.Color() }, uHi: { value: new THREE.Color() },
     },
@@ -1226,7 +1230,7 @@ if (renderer) {
 
   /* --- responsive placement --- */
   function layoutFactor() {
-    const asp = innerWidth / innerHeight;
+    const asp = innerWidth / stageH();
     const mob = isMobile();
     return {
       xMul: mob ? 0 : Math.min(1, asp / 1.6),
@@ -1311,20 +1315,23 @@ if (renderer) {
   };
 
   /* --- resize (single debounced handler) --- */
-  let rT;
+  let rT, lastW = innerWidth, lastH = stageH();
   addEventListener('resize', () => {
     clearTimeout(rT);
     rT = setTimeout(() => {
+      // a phone toolbar sliding in/out changes neither width nor the 100lvh stage: do nothing
+      if (innerWidth === lastW && stageH() === lastH) return;
+      lastW = innerWidth; lastH = stageH();
       renderer.setPixelRatio(dpr());
-      renderer.setSize(innerWidth, innerHeight, false);
-      camera.aspect = innerWidth / innerHeight;
+      renderer.setSize(innerWidth, stageH(), false);
+      camera.aspect = innerWidth / stageH();
       camera.updateProjectionMatrix();
-      bgMat.uniforms.uRes.value.set(innerWidth, innerHeight);
+      bgMat.uniforms.uRes.value.set(innerWidth, stageH());
       pollenMat.uniforms.uPR.value = renderer.getPixelRatio();
       if (composer) {
         composer.setPixelRatio(dpr());
-        composer.setSize(innerWidth, innerHeight);
-        bloomPass.setSize(innerWidth / 2, innerHeight / 2);
+        composer.setSize(innerWidth, stageH());
+        bloomPass.setSize(innerWidth / 2, stageH() / 2);
       }
       LF = layoutFactor();
       if (RM) renderFrame(true);
