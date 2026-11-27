@@ -338,9 +338,6 @@ section{position:relative}
 /* touch screens: no full-screen blend layer re-compositing over the live canvas every frame */
 @media (max-width:1023px), (hover:none) and (pointer:coarse){
   .grain{display:none}
-  /* don't pin big text/button layers in GPU memory; the phone composites more cheaply without them */
-  .line-inner,.btn,.mq-track,.track{will-change:auto}
-  .vignette{background:radial-gradient(ellipse at center,transparent 60%,rgba(11,5,6,.6) 100%)}
 }
 
 /* =====================================================================
@@ -706,11 +703,11 @@ ScrollTrigger.config({ ignoreMobileResize: true });
 // effects simply follow it.
 let lenis = null;
 const normalizer = null;
-gsap.ticker.lagSmoothing(0);   // real time everywhere: a slow frame never stretches animations
 if (!RM && !COARSE) {
   lenis = new Lenis({ lerp: 0.08, wheelMultiplier: 1, smoothWheel: true });
   lenis.on('scroll', ScrollTrigger.update);
   gsap.ticker.add((t) => lenis.raf(t * 1000));
+  gsap.ticker.lagSmoothing(0);
   lenis.stop();
 }
 const scrollToEl = (el) => {
@@ -850,7 +847,7 @@ const canvas = document.getElementById('webgl');
 const stageH = () => canvas.clientHeight || innerHeight;   // stable height (100lvh), immune to toolbar resizes
 let renderer = null;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW, alpha: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setClearColor(0x0b0506, 1);
 } catch (err) {
   document.documentElement.classList.add('no-webgl');
@@ -858,10 +855,9 @@ try {
 }
 
 let renderFrame = () => {};
-let stageTick = () => {};          // per-frame entry point (may run the stage at half rate on weak phones)
 if (renderer) {
   /* --- 1. cinema colour pipeline --- */
-  const DPR_CAP = LOW ? 1.0 : 2;   // phones: the stage is a soft atmospheric backdrop, 1x is plenty
+  const DPR_CAP = LOW ? 1.25 : 2;
   const dpr = () => Math.min(window.devicePixelRatio, DPR_CAP);
   renderer.setPixelRatio(dpr());
   renderer.setSize(innerWidth, stageH(), false);
@@ -973,7 +969,7 @@ if (renderer) {
     }`;
   const bgMat = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    defines: LOW ? { OCTAVES: 2, LITE: 1 } : { OCTAVES: 4 },
+    defines: { OCTAVES: LOW ? 2 : 4 },
     uniforms: {
       uTime: { value: 0 }, uScroll: { value: 0 }, uDim: { value: 0 },
       uRes: { value: new THREE.Vector2(innerWidth, stageH()) },
@@ -990,12 +986,8 @@ if (renderer) {
         float asp=uRes.x/uRes.y;
         vec2 p=(vUv-.5)*vec2(asp,1.);
         float t=uTime*.022;
-        #ifdef LITE
-        float n=fbm(vec3(p*1.3+vec2(0.,uScroll*.22),t*1.2));      // phones: no domain warp (3x cheaper)
-        #else
         vec2 q=vec2(fbm(vec3(p*.9,t)), fbm(vec3(p*.9+vec2(5.2,1.3),t+1.7)));
         float n=fbm(vec3(p*1.2+q*1.2+vec2(0.,uScroll*.22),t*1.2));
-        #endif
         float folds=smoothstep(-.6,.9,n);
         float sheen=pow(1.-abs(n),8.);
         vec3 ink=vec3(.0037,.0013,.0016);
@@ -1035,26 +1027,20 @@ if (renderer) {
   const petalGeo = makePetalGeometry();
 
   /* --- petal material: velvet sheen, deep heart, luminous lip, rim glow --- */
-  // Desktop: full velvet (sheen BRDF, micro-relief, cuticle). Phones: same colour story and rim glow,
-  // without the sheen BRDF / relief / texture fetches — the shader costs roughly half.
-  const rimU = { value: new THREE.Color(0xc2405a) };
-  const petalMat = new THREE.MeshPhysicalMaterial(LOW ? {
-    color: 0x5a0f1c, roughness: 0.72, metalness: 0,
-    side: THREE.DoubleSide, envMapIntensity: 0.6,
-  } : {
+  const petalMat = new THREE.MeshPhysicalMaterial({
     color: 0x5a0f1c, roughness: 0.74, metalness: 0,
-    roughnessMap: grainTex, bumpMap: grainTex, bumpScale: 0.012,
+    roughnessMap: grainTex,
+    ...(LOW ? {} : { bumpMap: grainTex, bumpScale: 0.012 }),   // phones skip per-pixel relief
     sheen: 1, sheenRoughness: 0.3, sheenColor: new THREE.Color(0xc2405a),
-    clearcoat: 0.05, clearcoatRoughness: 0.6,
+    clearcoat: LOW ? 0 : 0.05, clearcoatRoughness: 0.6,   // faint waxy cuticle (desktop only)
     side: THREE.DoubleSide, envMapIntensity: 0.6,
   });
   petalMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uRim = rimU;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aPV;\nvarying vec2 vPV;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPV = aPV;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vPV;\nuniform vec3 uRim;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vPV;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         float base = smoothstep(0.0, 0.6, vPV.y);
         diffuseColor.rgb *= mix(0.28, 1.0, base);
@@ -1064,7 +1050,7 @@ if (renderer) {
         diffuseColor.rgb *= 1.0 - vein * 0.05 * (1.0 - vPV.y);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float rimF = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
-        totalEmissiveRadiance += uRim * rimF * ${LOW ? '0.32' : '0.2'} * smoothstep(0.25, 1.0, vPV.y);`);
+        totalEmissiveRadiance += sheenColor * rimF * 0.2 * smoothstep(0.25, 1.0, vPV.y);`);
   };
 
   /* --- petals: the rose + a small corps of free dancers --- */
@@ -1112,12 +1098,11 @@ if (renderer) {
   scene.add(rose);
 
   /* --- stem, calyx & leaves (retract when the petals start to waltz) --- */
-  const greenMat = new THREE.MeshPhysicalMaterial(LOW ? {
-    color: 0x1f2b14, roughness: 0.5, side: THREE.DoubleSide, envMapIntensity: 1.2,
-  } : {
-    color: 0x1f2b14, roughness: 0.55, roughnessMap: grainTex, bumpMap: grainTex, bumpScale: 0.01,
+  const greenMat = new THREE.MeshPhysicalMaterial({
+    color: 0x1f2b14, roughness: 0.55, roughnessMap: grainTex,
+    ...(LOW ? {} : { bumpMap: grainTex, bumpScale: 0.01 }),
     sheen: 0.5, sheenRoughness: 0.5, sheenColor: new THREE.Color(0x5d7a3a),
-    clearcoat: 0.45, clearcoatRoughness: 0.32,   // glossy leaf cuticle (desktop only)
+    clearcoat: LOW ? 0 : 0.45, clearcoatRoughness: 0.32,   // glossy leaf cuticle (desktop only)
     side: THREE.DoubleSide, envMapIntensity: 1.2,
   });
   const stem = new THREE.Group();
@@ -1144,7 +1129,7 @@ if (renderer) {
   rose.add(stem);
 
   /* --- gold pollen (sparse, slow) --- */
-  const N_POLLEN = LOW ? 220 : 900;
+  const N_POLLEN = LOW ? 350 : 900;
   const pg = new THREE.BufferGeometry();
   const pp = new Float32Array(N_POLLEN * 3), ps = new Float32Array(N_POLLEN);
   for (let i = 0; i < N_POLLEN; i++) {
@@ -1318,7 +1303,6 @@ if (renderer) {
     const lit = 1 - dim * 0.88;
     petalMat.color.copy(S.petal);
     petalMat.sheenColor.copy(S.sheen).multiplyScalar(lit);
-    rimU.value.copy(S.sheen).multiplyScalar(lit);
     petalMat.envMapIntensity = 0.6 * lit;
     greenMat.sheenColor.copy(S.key).multiplyScalar(0.35 * lit);
     greenMat.envMapIntensity = 1.2 * lit;
@@ -1350,8 +1334,7 @@ if (renderer) {
   /* --- adaptive resolution: if the device can't hold ~48fps, render the stage softer
          (never the text). Steps down only, so it can't oscillate. --- */
   let dprScale = 1, qFrames = 0, qTime = 0, qWarm = 0;
-  const DPR_FLOOR = LOW ? 0.6 : 0.75;
-  const effDpr = () => Math.max(DPR_FLOOR, dpr() * dprScale);
+  const effDpr = () => Math.max(0.75, dpr() * dprScale);
   function applyDpr() {
     renderer.setPixelRatio(effDpr());
     renderer.setSize(innerWidth, stageH(), false);
@@ -1366,15 +1349,8 @@ if (renderer) {
     if (qFrames < 90) return;
     const avg = qTime / qFrames;
     qFrames = 0; qTime = 0;
-    if (avg <= 1 / 48) return;
-    if (effDpr() > DPR_FLOOR + 0.01) { dprScale = Math.max(0.4, dprScale - 0.2); applyDpr(); }
-    else if (LOW) halfRate = true;          // last resort on phones: 3D at 30fps, page scroll keeps the GPU headroom
+    if (avg > 1 / 48 && effDpr() > 0.75) { dprScale = Math.max(0.5, dprScale - 0.2); applyDpr(); }
   }
-  let halfRate = false, skipFrame = false;
-  stageTick = () => {
-    if (halfRate && (skipFrame = !skipFrame)) return;   // clock delta accumulates, motion stays correct
-    renderFrame(false);
-  };
 
   /* --- resize (single debounced handler) --- */
   let rT, lastW = innerWidth, lastH = stageH();
@@ -1553,7 +1529,7 @@ async function boot() {
   gsap.set('#hero .line-inner', { yPercent: 110 });
 
   // one frame clock for everything: Lenis updates scroll first, then the scene renders in the same tick
-  gsap.ticker.add(() => stageTick());
+  gsap.ticker.add(() => renderFrame(false));
 
   const fontsReady = Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2500))]);
   const counter = document.getElementById('pre-count');
