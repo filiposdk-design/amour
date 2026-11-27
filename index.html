@@ -193,13 +193,16 @@ section{position:relative}
 }
 
 /* --- 2 tension (text left, rose right) --- */
-#tension{height:240vh}
+/* normal-flow section; each line rises out of a mask as it enters (same reveal as the headings) */
+#tension{padding:18vh 0 14vh}
 .sticky-full{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden}
-.tension-col{position:absolute;left:var(--gutter);top:50%;transform:translateY(-50%);width:min(46rem,54vw)}
-.t-line{font-family:var(--f-serif);font-weight:300;font-size:clamp(1.5rem,2.8vw,2.7rem);line-height:1.15;letter-spacing:-.015em;margin-bottom:.5em;opacity:.1}
+.tension-col{margin-left:var(--gutter);margin-right:var(--gutter);width:min(46rem,54vw)}
+.t-line{font-family:var(--f-serif);font-weight:300;font-size:clamp(1.5rem,2.8vw,2.7rem);line-height:1.15;letter-spacing:-.015em;margin-bottom:.5em;overflow:hidden;padding:.1em 0 .12em;margin-top:-.1em}
+.t-line > span{display:block}
 .t-line.strong{font-size:clamp(2rem,4vw,4rem);font-style:italic}
+.t-line:not(.strong){color:var(--ivory-muted)}
 @media (max-width:767px){
-  .tension-col{left:var(--gutter);right:var(--gutter);width:auto;top:auto;bottom:9vh;transform:none}
+  .tension-col{width:auto}
 }
 
 /* --- 3 movements (content always left; rose lives on the right) --- */
@@ -435,15 +438,15 @@ section{position:relative}
 
   <!-- ===== 2 · TENSION ===== -->
   <section id="tension" data-scene="1">
-    <div class="sticky-full">
+    <div>
       <div class="tension-col">
-        <div class="mono gold eyebrow mb-8">01 — ΤΙΠΟΤΑ ΤΥΧΑΙΟ</div>
-        <p class="t-line strong">Τίποτα δεν είναι τυχαίο.</p>
-        <p class="t-line">Οι περισσότεροι στολισμοί απλώς γεμίζουν έναν χώρο.</p>
-        <p class="t-line">Βάζα στη σειρά. Λουλούδια «του καταλόγου». Φωτογραφίες που δεν θα θυμάστε.</p>
-        <p class="t-line">Μια φορά παντρεύεστε. Μια φορά βαφτίζεται το παιδί σας.</p>
-        <p class="t-line strong">Σας αξίζει ατμόσφαιρα, όχι διακόσμηση.</p>
-        <p class="lead t-payoff mt-6" style="max-width:32rem;opacity:0">Κάθε ποτήρι, κάθε ύφασμα, κάθε άνθος δεν συνοδεύει απλώς τη μέρα σας. <strong style="color:var(--ivory);font-weight:600">Την ορίζει.</strong></p>
+        <div class="mono gold eyebrow mb-8" data-reveal="fade">01 — ΤΙΠΟΤΑ ΤΥΧΑΙΟ</div>
+        <p class="t-line strong"><span>Τίποτα δεν είναι τυχαίο.</span></p>
+        <p class="t-line"><span>Οι περισσότεροι στολισμοί απλώς γεμίζουν έναν χώρο.</span></p>
+        <p class="t-line"><span>Βάζα στη σειρά. Λουλούδια «του καταλόγου». Φωτογραφίες που δεν θα θυμάστε.</span></p>
+        <p class="t-line"><span>Μια φορά παντρεύεστε. Μια φορά βαφτίζεται το παιδί σας.</span></p>
+        <p class="t-line strong"><span>Σας αξίζει ατμόσφαιρα, όχι διακόσμηση.</span></p>
+        <p class="lead t-payoff mt-6" style="max-width:32rem" data-reveal="fade">Κάθε ποτήρι, κάθε ύφασμα, κάθε άνθος δεν συνοδεύει απλώς τη μέρα σας. <strong style="color:var(--ivory);font-weight:600">Την ορίζει.</strong></p>
       </div>
     </div>
   </section>
@@ -1415,17 +1418,10 @@ function setupMotion() {
   });
   gsap.utils.toArray('.mv-numeral').forEach(el => gsap.fromTo(el, { yPercent: 10 }, { yPercent: -10, ease: 'none', scrollTrigger: { trigger: el.closest('section'), start: 'top bottom', end: 'bottom top', scrub: true } }));
 
-  /* tension: scrubbed manifesto */
-  const lines = gsap.utils.toArray('#tension .t-line');
-  // touch: opacity only (nothing moves inside the pinned frame) and a tighter scrub
-  const lineY = COARSE ? 0 : 28;
-  const tl = gsap.timeline({ scrollTrigger: { trigger: '#tension', start: 'top top', end: 'bottom bottom', scrub: COARSE ? 0.4 : 1 } });
-  lines.forEach((l, i) => {
-    tl.fromTo(l, { opacity: 0.1, y: lineY }, { opacity: 1, y: 0, duration: 1, ease: 'power2.out' }, i * 0.85);
-    if (i > 0) tl.to(lines[i - 1], { opacity: 0.32, duration: 0.8 }, i * 0.85 + 0.25);
+  /* tension: each line rises out of its mask once as it scrolls into view (no pin, no scrub) */
+  gsap.utils.toArray('#tension .t-line > span').forEach(span => {
+    gsap.from(span, { yPercent: 110, duration: 1.3, ease: 'expo.out', scrollTrigger: { trigger: span.parentElement, start: 'top 88%' } });
   });
-  tl.fromTo('#tension .t-payoff', { opacity: 0, y: COARSE ? 0 : 24 }, { opacity: 1, y: 0, duration: 1 }, lines.length * 0.85);
-  tl.to({}, { duration: 0.5 });
 
   /* Laura: word-by-word illumination */
   gsap.to('#laura-quote .w', { opacity: 1, stagger: 0.05, ease: 'none', scrollTrigger: { trigger: '#laura-quote', start: 'top 80%', end: 'bottom 45%', scrub: true } });
