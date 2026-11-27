@@ -698,20 +698,17 @@ ScrollTrigger.config({ ignoreMobileResize: true });
    1. SMOOTH SCROLL (Lenis ⇄ GSAP ticker)
    ===================================================================== */
 // Desktop (mouse/trackpad): Lenis weighted smooth scroll.
-// Touch screens: NO Lenis. Native momentum scrolling + GSAP's scroll normalizer, which keeps the
-// page scroll and every scroll-driven animation on the same frame (no trembling) and stops the
-// browser toolbar from resizing the viewport mid-scroll.
-let lenis = null, normalizer = null;
+// Touch screens: the browser's own native scrolling, untouched — no Lenis, no JS scroll
+// normalizing. Text then scrolls on the compositor thread (perfectly smooth); scroll-driven
+// effects simply follow it.
+let lenis = null;
+const normalizer = null;
 if (!RM && !COARSE) {
   lenis = new Lenis({ lerp: 0.08, wheelMultiplier: 1, smoothWheel: true });
   lenis.on('scroll', ScrollTrigger.update);
   gsap.ticker.add((t) => lenis.raf(t * 1000));
   gsap.ticker.lagSmoothing(0);
   lenis.stop();
-} else if (!RM && COARSE) {
-  normalizer = ScrollTrigger.normalizeScroll(true);
-  if (normalizer) normalizer.disable();          // re-enabled once the preloader lifts
-  gsap.ticker.lagSmoothing(0);
 }
 const scrollToEl = (el) => {
   if (lenis) { lenis.scrollTo(el, { duration: 1.8 }); return; }
